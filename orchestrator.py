@@ -32,7 +32,7 @@ from ai_client import AIClient, create_ai_client
 from gerador_pdf import PDFGenerator
 from storage import Storage
 from prompts.prompt_templates import build_prompt_for_part, PartContext
-from config import BASE_URL, HEADERS, DEFAULT_TIMEOUT
+from config import BASE_URL, HEADERS, DEFAULT_TIMEOUT, LANG_PATH, WOL_DOC_SEGMENT, SENTINEL_DOC_ID
 
 PARTES_REUNIAO = {
     "0": {"nome": "Presidência", "chave": "presidencia", "secao": "PRESIDÊNCIA", "duracao": 4},
@@ -402,7 +402,7 @@ class Orchestrator:
 
     def _fetch_sentinel_article(self) -> Dict[str, List[str]]:
         """Busca e extrai pontos-chave do artigo da Sentinela sobre preparação de discursos/atenção nas reuniões"""
-        sentinel_url = "https://wol.jw.org/pt/wol/d/r5/lp-t/2026445"
+        sentinel_url = f"{BASE_URL}{LANG_PATH}/d/{WOL_DOC_SEGMENT}/{SENTINEL_DOC_ID}"
         try:
             html = self._fetch(sentinel_url, retries=1)
             soup = BeautifulSoup(html, "html.parser")

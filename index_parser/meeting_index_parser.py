@@ -3,7 +3,7 @@
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 import requests
-from config import HEADERS, DEFAULT_TIMEOUT, BASE_URL
+from config import HEADERS, DEFAULT_TIMEOUT, BASE_URL, WOL_DOC_SEGMENT
 
 class MeetingIndexParser:
     BASE_URL = BASE_URL
@@ -25,9 +25,9 @@ class MeetingIndexParser:
             href = link['href']
             text = link.get_text().strip().lower()
 
-            # Critérios de busca: link apontando para documento (/wol/d/...)
+            # Critérios de busca: link apontando para documento (/wol/d/{segment}/...)
             # e que pertença à apostila 'Vida e Ministério'
-            if "/wol/d/r5/lp-t/" in href:
+            if f"/wol/d/{WOL_DOC_SEGMENT}/" in href:
                 # Verifica se o elemento ou seu contêiner menciona a apostila
                 parent_text = link.parent.get_text().lower() if link.parent else ""
                 if "vida e ministério" in text or "vida e ministério" in parent_text or "mwb" in href:
@@ -36,7 +36,7 @@ class MeetingIndexParser:
 
         if not article_href:
             # Fallback: se houver apenas um link /wol/d/ na página de reuniões, usamos ele
-            doc_links = [l['href'] for l in links if "/wol/d/r5/lp-t/" in l['href']]
+            doc_links = [l['href'] for l in links if f"/wol/d/{WOL_DOC_SEGMENT}/" in l['href']]
             if doc_links:
                 article_href = doc_links[0]
             else:
@@ -63,9 +63,9 @@ class MeetingIndexParser:
         # Localiza o link da "Apostila Vida e Ministério"
         article_url = cls.extract_article_url(html_content, "")
 
-        # Extrai o docId da URL (último segmento após /wol/d/r5/lp-t/)
+        # Extrai o docId da URL (último segmento após /wol/d/{segment}/)
         doc_id = None
-        if "/wol/d/r5/lp-t/" in article_url:
+        if f"/wol/d/{WOL_DOC_SEGMENT}/" in article_url:
             parts = article_url.rstrip("/").split("/")
             if parts:
                 doc_id = parts[-1]
