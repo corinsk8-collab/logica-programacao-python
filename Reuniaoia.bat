@@ -11,7 +11,7 @@ if %errorlevel% neq 0 (
 )
 
 echo [1/4] Verificando dependencias...
-pip install -r requirements.txt >nul 2>&1
+pip install -q -r requirements.txt >nul 2>&1
 
 set CONFIG_FILE=%~dp0config.env
 

@@ -41,23 +41,19 @@ class ArticleParser:
     @classmethod
     def _extract_semana_meta(cls, article) -> dict:
         """Extrai metadados da semana: cânticos, imagens, vídeos, leitura bíblica."""
-        # Cânticos — busca por "Cântico N"
         canticos = []
         for elem in article.find_all(string=cls.CANTICO_PATTERN):
             match = cls.CANTICO_PATTERN.search(elem)
             if match:
                 num = match.group(1)
                 texto_completo = elem.strip() if isinstance(elem, str) else elem.get_text(" ", strip=True)
-                # Evita duplicatas
                 entry = f"Cântico {num}"
-                # Tenta capturar título do cântico se estiver próximo
                 parent_text = elem.parent.get_text(" ", strip=True) if hasattr(elem, 'parent') and elem.parent else texto_completo
                 if len(parent_text) > len(entry) and len(parent_text) < 120:
                     entry = parent_text
                 if entry not in canticos:
                     canticos.append(entry)
 
-        # Fallback: busca em todos os textos
         if not canticos:
             for p in article.find_all(["p", "li", "div", "span"]):
                 txt = p.get_text(" ", strip=True)
@@ -65,7 +61,6 @@ class ArticleParser:
                     if txt not in canticos:
                         canticos.append(txt)
 
-        # Imagens — figures e imgs
         imagens = []
         for fig in article.find_all("figure"):
             img = fig.find("img")
@@ -77,7 +72,6 @@ class ArticleParser:
                 imagens.append({"legenda": legenda, "alt": alt, "src": src})
 
         for img in article.find_all("img"):
-            # Evita duplicar já capturadas via figure
             if img.find_parent("figure"):
                 continue
             alt = img.get("alt", "")
@@ -85,7 +79,6 @@ class ArticleParser:
             if alt and len(alt) > 5:
                 imagens.append({"legenda": alt, "alt": alt, "src": src})
 
-        # Vídeos — links e menções
         videos = []
         for a in article.find_all("a", href=True):
             href = a["href"]
@@ -97,7 +90,6 @@ class ArticleParser:
         for p in article.find_all(["p", "li", "div"]):
             txt = p.get_text(" ", strip=True)
             if cls.VIDEO_PATTERN.search(txt) and len(txt) < 300 and len(txt) > 10:
-                # Evita duplicar
                 if not any(v["titulo"] == txt for v in videos):
                     videos.append({"titulo": txt, "url": ""})
 
@@ -127,7 +119,6 @@ class ArticleParser:
                     theme = txt
                     break
 
-        # Extrai semana_meta (cânticos, imagens, vídeos) — não quebra contrato existente
         semana_meta_extra = cls._extract_semana_meta(article)
 
         section_names = ["TESOUROS DA PALAVRA DE DEUS", "FAÇA SEU MELHOR NO MINISTÉRIO", "NOSSA VIDA CRISTÃ"]
@@ -181,108 +172,196 @@ class ArticleParser:
                     refs.append({"url": full, "label": label})
             return refs
 
-        # Traversal por hierarquia: encontra h2 (seções), depois h3 (pontos), depois irmãos (corpo)
-        # Evita find_all() achatado que causa duplicação em estruturas aninhadas
+        # --- Traversal hierárquico robusto (suporta wrappers div.pGroup do WOL) ---
+        # O WOL nem sempre coloca h2/h3 como siblings diretos; pontos podem estar dentro de <div> wrappers.
+        # Usa find_next em ordem de documento em vez de apenas find_next_sibling.
 
-        for h2_section in article.find_all("h2", recursive=True):
-            if is_discard_elem(h2_section):
+        # Coleta todos os h2 que são headers de seção, em ordem de documento
+        h2_headers = []
+        for h2 in article.find_all("h2", recursive=True):
+            if is_discard_elem(h2):
                 continue
+            txt = get_text_content(h2)
+            if txt and is_section_header(txt.upper()):
+                h2_headers.append(h2)
 
-            section_text = get_text_content(h2_section)
-            if not section_text or not is_section_header(section_text.upper()):
-                continue
+        if h2_headers:
+            for idx, h2_section in enumerate(h2_headers):
+                section_text = get_text_content(h2_section)
+                sec_name = next((s for s in section_names if s in section_text.upper()), None)
+                if not sec_name:
+                    continue
 
-            # Encontra a seção correspondente
-            for sec in section_names:
-                if sec in section_text.upper():
-                    logger.debug(f"[ArticleParser] Seção encontrada: {sec}")
+                logger.debug(f"[ArticleParser] Secao encontrada: {sec_name}")
 
-                    # Finaliza ponto anterior, se houver
-                    if current_point and current_section:
-                        current_point["body"] = list(dict.fromkeys(current_point["body"]))  # Dedup mantendo ordem
+                if current_point and current_section:
+                    current_point["body"] = list(dict.fromkeys(current_point["body"]))
+                    sections_data[current_section]["points"].append(current_point)
+
+                current_section = sec_name
+                current_point = None
+
+                next_h2 = h2_headers[idx + 1] if idx + 1 < len(h2_headers) else None
+
+                # Coleta todos os h3 de ponto entre este h2 e o próximo h2, em ordem de documento
+                candidate_h3s = []
+                cursor = h2_section
+                while True:
+                    cursor = cursor.find_next(["h2", "h3"])
+                    if cursor is None or cursor == next_h2:
+                        break
+                    if cursor.name == "h2":
+                        # h2 intermediário que não é header de seção -> ignora, continua até next_h2 real
+                        if cursor not in h2_headers:
+                            continue
+                        else:
+                            break
+                    if cursor.name == "h3" and cursor.find("strong"):
+                        if is_discard_elem(cursor):
+                            continue
+                        strong_text = clean_text(cursor.find("strong").get_text())
+                        if cls.POINT_TITLE_PATTERN.match(strong_text):
+                            candidate_h3s.append(cursor)
+
+                # Processa cada ponto e seu corpo (p/li entre este h3 e o próximo h3/next_h2)
+                for h3_idx, h3_elem in enumerate(candidate_h3s):
+                    if current_point:
+                        current_point["body"] = list(dict.fromkeys(current_point["body"]))
                         sections_data[current_section]["points"].append(current_point)
 
-                    current_section = sec
-                    current_point = None
+                    info = extract_point_info(h3_elem.find("strong"))
+                    if not info:
+                        continue
+                    numero, titulo, duracao = info
+                    refs = extract_refs_from_elem(h3_elem)
 
-                    # Processa todos os h3 irmãos até o próximo h2 ou fim
-                    h3_elem = h2_section.find_next_sibling("h3")
-                    while h3_elem:
-                        # Para se encontrar próximo h2 (nova seção)
-                        if h3_elem.find_previous_sibling("h2") != h2_section:
+                    current_point = {
+                        "number": numero,
+                        "title": titulo,
+                        "duration_minutes": duracao,
+                        "references": refs,
+                        "body": []
+                    }
+                    logger.debug(f"  Ponto {numero}: '{titulo}' ({duracao} min, {len(refs)} ref)")
+
+                    next_h3 = candidate_h3s[h3_idx + 1] if h3_idx + 1 < len(candidate_h3s) else None
+                    boundary = next_h3 if next_h3 is not None else next_h2
+
+                    # Caminha em ordem de documento coletando p/li (evita duplicação de div wrappers)
+                    walker = h3_elem
+                    while True:
+                        walker = walker.find_next(["p", "li", "div", "h2", "h3"])
+                        if walker is None or walker == boundary:
                             break
-
-                        if is_discard_elem(h3_elem):
-                            h3_elem = h3_elem.find_next_sibling("h3")
+                        if walker.name in ("h2", "h3"):
+                            break
+                        if is_discard_elem(walker):
+                            continue
+                        # Evita duplicação: divs que contêm p/li serão ignorados (os p/li serão walkers separados)
+                        if walker.name == "div" and walker.find(["p", "li"]):
                             continue
 
-                        # Verifica se é um ponto (h3 com <strong>)
-                        if h3_elem.find("strong"):
-                            strong_text = clean_text(h3_elem.find("strong").get_text())
-                            if cls.POINT_TITLE_PATTERN.match(strong_text):
-                                # Finaliza ponto anterior
-                                if current_point:
-                                    current_point["body"] = list(dict.fromkeys(current_point["body"]))  # Dedup
-                                    sections_data[current_section]["points"].append(current_point)
+                        refs_w = extract_refs_from_elem(walker)
+                        if refs_w:
+                            current_point["references"].extend(refs_w)
 
-                                # Novo ponto
-                                info = extract_point_info(h3_elem.find("strong"))
-                                if info:
-                                    numero, titulo, duracao = info
-                                    refs = extract_refs_from_elem(h3_elem)
+                        txt = get_text_content(walker)
+                        if not txt or txt == titulo:
+                            continue
 
-                                    current_point = {
-                                        "number": numero,
-                                        "title": titulo,
-                                        "duration_minutes": duracao,
-                                        "references": refs,
-                                        "body": []
-                                    }
-                                    logger.debug(f"  Ponto {numero}: '{titulo}' ({duracao} min, {len(refs)} ref)")
+                        if cls.DURATION_ONLY_PATTERN.match(txt.strip()):
+                            m = cls.DURATION_ONLY_PATTERN.match(txt.strip())
+                            if m and current_point["duration_minutes"] == 0:
+                                current_point["duration_minutes"] = int(m.group(1))
+                            continue
 
-                                    # Processa irmãos até próximo h3 (corpo do ponto)
-                                    sibling = h3_elem.find_next_sibling()
-                                    while sibling:
-                                        # Para se encontrar próximo h3 ou h2
-                                        if sibling.name == "h3" or (sibling.name == "h2" and is_section_header(get_text_content(sibling).upper())):
-                                            break
+                        dur_match = cls.DURATION_START_PATTERN.match(txt.strip())
+                        if dur_match:
+                            d = int(dur_match.group(1))
+                            if current_point["duration_minutes"] == 0:
+                                current_point["duration_minutes"] = d
+                            txt = dur_match.group(2).strip()
+                            if not txt or txt == titulo:
+                                continue
 
-                                        if is_discard_elem(sibling):
-                                            sibling = sibling.find_next_sibling()
-                                            continue
+                        if walker.name in ("p", "li", "div") and txt:
+                            current_point["body"].append(txt)
+        else:
+            # Fallback: nenhum h2 de seção encontrado (ex.: mock simples) -> usa varredura achatada filtrada
+            logger.debug("[ArticleParser] Nenhum h2 de secao encontrado, usando fallback achatado")
+            relevant = article.find_all(["h2", "h3", "p", "li", "div"])
+            # Filtra divs wrappers que contêm p/li para evitar duplicação
+            filtered = []
+            for el in relevant:
+                if el.name == "div" and el.find(["p", "li"]):
+                    continue
+                filtered.append(el)
 
-                                        sibling_text = get_text_content(sibling)
+            for elem in filtered:
+                if is_discard_elem(elem):
+                    continue
+                text = get_text_content(elem)
+                if not text:
+                    continue
+                text_upper = text.upper()
 
-                                        # Processa duração e corpo
-                                        if sibling_text and sibling_text != titulo:
-                                            # Duração APENAS
-                                            if cls.DURATION_ONLY_PATTERN.match(sibling_text.strip()):
-                                                match = cls.DURATION_ONLY_PATTERN.match(sibling_text.strip())
-                                                if match and current_point["duration_minutes"] == 0:
-                                                    current_point["duration_minutes"] = int(match.group(1))
-                                            else:
-                                                # Duração no início + corpo
-                                                dur_match = cls.DURATION_START_PATTERN.match(sibling_text.strip())
-                                                if dur_match:
-                                                    duracao_inline = int(dur_match.group(1))
-                                                    if current_point["duration_minutes"] == 0:
-                                                        current_point["duration_minutes"] = duracao_inline
-                                                    sibling_text = dur_match.group(2).strip()
+                if is_section_header(text_upper):
+                    for sec in section_names:
+                        if sec in text_upper:
+                            if current_point and current_section:
+                                current_point["body"] = list(dict.fromkeys(current_point["body"]))
+                                sections_data[current_section]["points"].append(current_point)
+                            current_section = sec
+                            current_point = None
+                            break
+                    continue
 
-                                                # Coleta corpo
-                                                if sibling.name in ["p", "li", "div"] and sibling_text:
-                                                    current_point["body"].append(sibling_text)
+                if not current_section:
+                    continue
 
-                                        # Referências
-                                        refs = extract_refs_from_elem(sibling)
-                                        if refs:
-                                            current_point["references"].extend(refs)
+                if elem.name == "h3" and elem.find("strong"):
+                    strong_text = clean_text(elem.find("strong").get_text())
+                    if cls.POINT_TITLE_PATTERN.match(strong_text):
+                        if current_point:
+                            current_point["body"] = list(dict.fromkeys(current_point["body"]))
+                            sections_data[current_section]["points"].append(current_point)
+                        info = extract_point_info(elem.find("strong"))
+                        if info:
+                            numero, titulo, duracao = info
+                            refs = extract_refs_from_elem(elem)
+                            current_point = {
+                                "number": numero,
+                                "title": titulo,
+                                "duration_minutes": duracao,
+                                "references": refs,
+                                "body": []
+                            }
+                        continue
 
-                                        sibling = sibling.find_next_sibling()
+                if not current_point:
+                    continue
 
-                        h3_elem = h3_elem.find_next_sibling("h3")
+                refs = extract_refs_from_elem(elem)
+                if refs:
+                    current_point["references"].extend(refs)
 
-                    break
+                elem_text = get_text_content(elem)
+                if cls.DURATION_ONLY_PATTERN.match(elem_text.strip()):
+                    m = cls.DURATION_ONLY_PATTERN.match(elem_text.strip())
+                    if m and current_point["duration_minutes"] == 0:
+                        current_point["duration_minutes"] = int(m.group(1))
+                    continue
+                dur_match = cls.DURATION_START_PATTERN.match(elem_text.strip())
+                if dur_match:
+                    d = int(dur_match.group(1))
+                    if current_point["duration_minutes"] == 0:
+                        current_point["duration_minutes"] = d
+                    elem_text = dur_match.group(2).strip()
+                if elem_text == current_point["title"]:
+                    continue
+                if elem.name in ["p", "li", "div"] and elem_text:
+                    if not current_point["body"] or current_point["body"][-1] != elem_text:
+                        current_point["body"].append(elem_text)
 
         # Finaliza último ponto
         if current_point and current_section:
@@ -338,7 +417,6 @@ class ArticleParser:
                     "points": sec_points
                 })
 
-        # Duracoes por secao (somatório)
         duracoes_por_secao = {}
         for sec in sections:
             total = sum(pt.get("duration_minutes", 0) for pt in sec["points"])
