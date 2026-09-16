@@ -1,0 +1,140 @@
+# 🔑 SOLUÇÃO: Chaves Pedidas Mesmo Salvando em config.env
+
+**Problema identificado:** Espaços em branco no final das linhas do `config.env`
+
+---
+
+## ❌ Por que isso acontece?
+
+Quando o `.bat` carrega as variáveis:
+
+```batch
+for /f "usebackq tokens=1,* delims==" %%a in ("%CONFIG_FILE%") do (
+    set "%%a=%%b"
+)
+```
+
+Se a linha é:
+```
+GROQ_API_KEY=gsk_V8kQq...
+```
+(com espaços no final)
+
+O `.bat` interpreta como:
+```
+set "GROQ_API_KEY=gsk_V8kQq...   "
+```
+
+E depois, o teste `if not defined GROQ_API_KEY` **falha** porque a variável `GROQ_API_KEY` existe, mas seu valor começa com espaço.
+
+---
+
+## ✅ SOLUÇÃO - 3 PASSOS
+
+### **Passo 1: Limpar o config.env**
+
+```
+Duplo clique em: LIMPAR_CONFIG.bat
+```
+
+Este arquivo:
+- ✅ Remove espaços no fim de cada linha
+- ✅ Salva de volta no config.env
+- ✅ Mostra o resultado final
+
+### **Passo 2: Verificar as chaves**
+
+```
+Duplo clique em: VERIFICAR_CHAVES.bat
+```
+
+Deve mostrar:
+```
+[OK] GROQ_API_KEY: len=45 inicio=gsk_...
+[OK] GEMINI_API_KEY: len=32 inicio=AQ.A...
+[OK] META_API_KEY: len=42 inicio=LLM_...
+...
+```
+
+Se ainda mostrar `[FALTA]`, significa que a chave está vazia ou com problema.
+
+### **Passo 3: Rodar o programa**
+
+```
+Duplo clique em: Reuniaoia.bat
+```
+
+Agora deve:
+- ✅ Carregar as chaves do config.env
+- ✅ NÃO pedir por chave
+- ✅ Mostrar `[OK] GROQ_API_KEY carregada` (ou outro provedor)
+
+---
+
+## 🛠️ Se ainda não funcionar
+
+### **Opção A: Recriar config.env manualmente**
+
+1. Abra o arquivo: `config.env`
+2. Delete TODO o conteúdo
+3. Copie e cole EXATAMENTE isto (SEM espaços no final):
+
+```
+GROQ_API_KEY=gsk_***REDACTED***
+GEMINI_API_KEY=AQ.***REDACTED***
+META_API_KEY=LLM_***REDACTED***
+OPENROUTER_API_KEY=sk-or-v1-***REDACTED***
+TOGETHER_API_KEY=key_***REDACTED***
+NINEROUTER_URL=http://localhost:20128
+NINEROUTER_MODEL=kr/auto
+NINEROUTER_KEY=sk-***REDACTED***
+```
+
+4. **Não adicione linhas vazias ao final**
+5. Salve com Ctrl+S
+6. Execute `VERIFICAR_CHAVES.bat` novamente
+
+### **Opção B: Usar o Windows Notepad++ (mais seguro)**
+
+Se tem **Notepad++** instalado:
+
+1. Clique direito em `config.env`
+2. Abra com → Notepad++
+3. Menu → Edit → Blank Operations → Trim Trailing Space
+4. Salve (Ctrl+S)
+
+### **Opção C: Modo manual**
+
+Se nada funcionar, pode usar modo manual:
+
+```
+Abra: Reuniaoia.bat
+Selecione: 7 (Manual)
+Cole a chave quando pedida
+```
+
+---
+
+## 📋 CHECKLIST RÁPIDO
+
+- [ ] Executei `LIMPAR_CONFIG.bat`
+- [ ] Executei `VERIFICAR_CHAVES.bat` e todas mostraram `[OK]`
+- [ ] Agora `Reuniaoia.bat` não pede mais chave
+- [ ] Programa roda normalmente
+
+---
+
+## 🎯 RESUMO
+
+| Problema | Solução |
+|----------|---------|
+| Pede chave mesmo salvando | Execute `LIMPAR_CONFIG.bat` |
+| Chaves não aparecem em `VERIFICAR_CHAVES.bat` | Recrie `config.env` manualmente |
+| Ainda não funciona | Use modo manual (opção 7) |
+
+---
+
+**Tudo pronto! O programa agora vai:**
+✅ Carregar as chaves do config.env
+✅ Não pedir mais por chave
+✅ Executar normalmente com Reuniaoia.bat

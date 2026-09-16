@@ -1,0 +1,153 @@
+{
+  "title": "31 DE AGOSTO–6 DE SETEMBRO",
+  "theme": "JEREMIAS 31",
+  "sections": [
+    {
+      "section_title": "TESOUROS DA PALAVRA DE DEUS",
+      "items": [
+        {
+          "text": "1. “Farei . . . um novo pacto”",
+          "references": []
+        },
+        {
+          "text": "(10 min)",
+          "references": []
+        },
+        {
+          "text": "Jeová prometeu substituir o pacto da Lei mosaica por um “novo pacto”, que ajudaria mais pessoas e duraria para sempre. (Jer. 31:31, 32; jr 169 § 4)",
+          "references": [
+            "https://wol.jw.org/pt/wol/bc/r5/lp-t/202026249/1/0",
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/1/0"
+          ]
+        },
+        {
+          "text": "O novo pacto seria entre Jeová e o Israel de Deus, e daria uma base legal para Jeová perdoar nossos pecados. (Jer. 31:33, 34; jr 171 § 9)",
+          "references": [
+            "https://wol.jw.org/pt/wol/bc/r5/lp-t/202026249/2/0",
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/2/0"
+          ]
+        },
+        {
+          "text": "Os cristãos que não fazem parte do Israel de Deus também se beneficiam do novo pacto. (w10 15/3 27 § 14; jr 177 § 18)",
+          "references": [
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/3/0",
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/4/0"
+          ]
+        },
+        {
+          "text": "2. Joias espirituais",
+          "references": []
+        },
+        {
+          "text": "Jer. 31:15 — Quais foram os possíveis cumprimentos dessa profecia? (it “Ramá” n.º 1 § 3)",
+          "references": [
+            "https://wol.jw.org/pt/wol/bc/r5/lp-t/202026249/3/0",
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/5/0"
+          ]
+        },
+        {
+          "text": "Que joias espirituais você encontrou na leitura da Bíblia desta semana?",
+          "references": []
+        },
+        {
+          "text": "3. Leitura da Bíblia",
+          "references": []
+        },
+        {
+          "text": "(4 min) Jer. 31:1-11 (th lição 12)",
+          "references": [
+            "https://wol.jw.org/pt/wol/bc/r5/lp-t/202026249/4/0",
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/6/0"
+          ]
+        }
+      ]
+    },
+    {
+      "section_title": "FAÇA SEU MELHOR NO MINISTÉRIO",
+      "items": [
+        {
+          "text": "4. Iniciando conversas",
+          "references": []
+        },
+        {
+          "text": "(3 min) DE CASA EM CASA. Ofereça um estudo bíblico de maneira direta. (lmd lição 4 ponto 3)",
+          "references": [
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/7/0"
+          ]
+        },
+        {
+          "text": "5. Iniciando conversas",
+          "references": []
+        },
+        {
+          "text": "(4 min) TESTEMUNHO INFORMAL. Use o artigo do site ijwyp número 106 para ajudar um colega de escola que está chateado porque acha que um professor o está tratando mal. (lmd lição 3 ponto 3)",
+          "references": [
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/8/0",
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/9/0"
+          ]
+        },
+        {
+          "text": "6. Explicando suas crenças",
+          "references": []
+        },
+        {
+          "text": "(5 min) Discurso. ijwfq artigo 37 — Tema: Por que as Testemunhas de Jeová são neutras em assuntos políticos? (th lição 14)",
+          "references": [
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/10/0",
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/11/0"
+          ]
+        }
+      ]
+    },
+    {
+      "section_title": "NOSSA VIDA CRISTÃ",
+      "items": [
+        {
+          "text": "Cântico 67",
+          "references": [
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/12/0"
+          ]
+        },
+        {
+          "text": "(15 min) Consideração.",
+          "references": []
+        },
+        {
+          "text": "Ser adaptável no ministério envolve imaginar situações que podem acontecer e se preparar para elas. Mas às vezes o morador pode falar sobre algo que nós não esperávamos. O que pode nos ajudar quando isso acontecer?",
+          "references": []
+        },
+        {
+          "text": "Imagine que você está pregando de casa em casa durante a campanha, e um morador diz para você que não acredita em Deus porque se sentiu abandonado por ele quando passou por uma situação muito ruim na vida.",
+          "references": []
+        },
+        {
+          "text": "Antes de dar testemunho, como podemos mostrar que nos importamos com a pessoa? — Tia. 1:19.",
+          "references": [
+            "https://wol.jw.org/pt/wol/bc/r5/lp-t/202026249/5/0"
+          ]
+        },
+        {
+          "text": "Se você não conseguir lembrar de um texto na hora, o que você pode digitar no campo de busca para encontrar informações que vão te ajudar?",
+          "references": []
+        },
+        {
+          "text": "8. Estudo bíblico de congregação",
+          "references": []
+        },
+        {
+          "text": "(30 min) wcg cap. 6",
+          "references": [
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/13/0"
+          ]
+        },
+        {
+          "text": "Comentários finais (3 min) | Cântico 132 e oração",
+          "references": [
+            "https://wol.jw.org/pt/wol/pc/r5/lp-t/202026249/14/0"
+          ]
+        }
+      ]
+    }
+  ],
+  "source_url": "https://wol.jw.org/pt/wol/d/r5/lp-t/202026249"
+}

@@ -1,0 +1,162 @@
+# AGENTS.md - Reunião IA Project
+
+## Project Overview
+Automates weekly meeting parts preparation for "Nossa Vida e Ministério Cristão" from jw.org. Scrapes the weekly article, extracts content, builds prompts for AI providers, generates PDFs.
+
+## Quick Start
+
+```bash
+# Install dependencies
+pip install -r requirements.txt
+
+# Run with specific provider (Windows)
+Reuniaoia.bat
+
+# Run with specific provider (Linux/Mac)
+./executar.sh
+
+# Direct CLI (all platforms)
+python orchestrator.py --provider groq --year 2026 --week 37 --parte 1
+python orchestrator.py --provider gemini --year 2026 --week 37 --parte 1
+python orchestrator.py --provider together --year 2026 --week 37 --parte 1
+```
+
+## Project Structure
+
+```
+reuniao_ia/
+├── orchestrator.py          # Main pipeline entry point (CLI args: --provider, --year, --week, --parte, --api-key)
+├── cli/main.py              # Alternative CLI with interactive menus
+├── ai_client.py             # Multi-provider AI client (Groq, Gemini, Meta, Together, OpenRouter, Ollama, Manual)
+├── config.py                # Base URL, headers, constants
+├── config.env               # API keys (NOT in git, loaded by launchers)
+├── gerador_pdf.py           # PDF generation with fpdf2 (Arial/DejaVu fonts)
+├── storage.py               # JSON file storage
+├── requirements.txt
+├── Reuniaoia.bat            # Windows interactive launcher (loads config.env, prompts for provider/keys)
+├── executar.sh              # Linux/Mac interactive launcher (activates venv, prompts for provider/year/week/part)
+├── Preparar Ambiente.bat    # Windows environment setup
+├── Preparar Ambiente.sh     # Linux/Mac environment setup
+├── scraper/
+│   └── week_url_builder.py  # Builds jw.org meeting URLs
+├── index_parser/
+│   └── meeting_index_parser.py  # Parses meeting index page for article URL
+├── dom_parser/
+│   ├── article_parser.py    # Parses article HTML into sections/points
+│   └── point_parser.py      # Parses individual points (number, title, duration, references)
+├── reference_resolver/
+│   └── resolver.py          # Resolves /pc/ references to full publication text
+├── prompts/
+│   └── prompt_templates.py  # Modular prompt templates per part
+└── tests/
+    └── test_parsers.py      # Unit tests for parsers
+```
+
+## Key Commands
+
+```bash
+# Run with specific provider
+python orchestrator.py --provider groq --year 2026 --week 37 --parte 1
+python orchestrator.py --provider gemini --year 2026 --week 37 --parte 1
+python orchestrator.py --provider together --year 2026 --week 37 --parte 1
+python orchestrator.py --provider ollama --year 2026 --week 37 --parte 1
+
+# With API key override
+python orchestrator.py --provider groq --api-key YOUR_KEY --year 2026 --week 37 --parte 1
+
+# Run tests
+pytest tests/ -v
+pytest tests/test_parsers.py::test_article_parser_mock -v
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+## Provider Priority (Auto Mode)
+Order: `groq` → `meta` → `gemini` → `together` → `ollama` → `manual`
+
+## AI Provider Configuration (ai_client.py)
+
+```python
+PROVIDERS = {
+    "groq": ("GROQ_API_KEY", GroqProvider, "llama-3.1-8b-instant"),
+    "gemini": ("GEMINI_API_KEY", GeminiProvider, "gemini-3.6-flash"),
+    "meta": ("META_API_KEY", MetaProvider, "llama-3.1-405b-instruct"),
+    "together": ("TOGETHER_API_KEY", TogetherSDKProvider, "meta-llama/Llama-3.1-70B-Instruct-Turbo"),
+    "openrouter": ("OPENROUTER_API_KEY", OpenRouterProvider, "meta-llama/llama-3.1-405b-instruct"),
+    "ollama": (None, OllamaProvider, "llama3.1:8b"),
+    "manual": (None, PromptOnlyProvider, ""),
+}
+```
+
+## Environment Variables (config.env)
+```
+GROQ_API_KEY=gsk_...
+GEMINI_API_KEY=...
+META_API_KEY=...
+OPENROUTER_API_KEY=...
+TOGETHER_API_KEY=...
+```
+Loaded by launchers (`Reuniaoia.bat`, `executar.sh`) before calling `orchestrator.py`.
+
+## Parts (--parte)
+| Number | Name | Section Key | Type |
+|--------|------|-------------|------|
+| 0 | Presidência | presidencia | Comentários iniciais + finais |
+| 1 | Tesouros da Palavra de Deus | tesouros | Discurso 3 pontos |
+| 2 | Faça Seu Melhor no Ministério | ministerio | Apresentação/Demonstração |
+| 3 | Nossa Vida Cristã | vidacrista | Variável (vídeo/Q&A/estudo) |
+| 4 | Iniciando conversas (1ª) | iniciando_conversas | Subparte Ministério |
+| 5 | Iniciando conversas (2ª) | iniciando_conversas2 | Subparte Ministério |
+| 6 | Explicando suas crenças | explicando_crencas | Subparte Ministério |
+
+## Pipeline Flow (orchestrator.py)
+1. Build week URL → Get article URL via `WeekUrlBuilder` + `MeetingIndexParser`
+2. Scrape HTML → Parse article (sections, points, references) via `ArticleParser`
+3. Filter by selected part (`--parte`)
+4. Resolve `/pc/` references → Fetch full publication text via `ReferenceResolver`
+5. Build prompt using modular templates (`prompts/prompt_templates.py`)
+6. Call AI provider (`ai_client.py`)
+7. Generate PDF with fpdf2 (Arial/DejaVu fonts)
+8. Save JSON + PDF to `output/` and `pdfs/`
+
+## Prompt Templates (prompts/prompt_templates.py)
+Each part has a dedicated template class:
+- `TesourosTemplate` - 3-point discourse structure
+- `JoiasTemplate` - 2 fixed questions
+- `MinisterioTemplate` - Flexible subparts
+- `VidaCristaTemplate` - Auto-detects video/Q&A/study
+- `PresidencyTemplate` - Opening/closing comments
+
+## Common Issues & Fixes
+
+| Issue | Solution |
+|-------|----------|
+| 401 Unauthorized | Check API key in config.env |
+| 401 Meta | Get valid key from dev.meta.ai |
+| 401 OpenRouter | Check OPENROUTER_API_KEY in config.env |
+| Together connection error | Check TOGETHER_API_KEY, verify internet |
+| PDF font errors | Uses Arial/DejaVu, handles Unicode |
+| config.env not loading | Ensure full path used in batch (`%~dp0config.env`) |
+| Ollama not responding | Run `ollama serve` locally |
+
+## Testing
+```bash
+pytest tests/ -v
+pytest tests/test_parsers.py::test_article_parser_mock -v
+```
+Tests use mocked HTML - no network required.
+
+## Key Files to Understand
+1. `orchestrator.py` - Main pipeline, CLI args, orchestration logic
+2. `ai_client.py` - Provider abstraction, PROVIDERS dict
+3. `prompts/prompt_templates.py` - Part-specific prompts
+4. `dom_parser/article_parser.py` - HTML parsing logic
+5. `Reuniaoia.bat` / `executar.sh` - Interactive launchers, config loading
+6. `cli/main.py` - Alternative interactive CLI
+
+## Notes
+- No git repository (no .git, no .gitignore)
+- Python venv at `venv/` (created by `Preparar Ambiente.*`)
+- Launchers handle config.env loading; direct `python orchestrator.py` requires env vars pre-set
+- Output directories: `output/` (JSON), `pdfs/` (PDF)

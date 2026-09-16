@@ -1,0 +1,748 @@
+"""
+Sistema de Prompts Modulares por Parte da Reuniao
+Cada parte tem template especifico com estrutura e objetivo proprios.
+"""
+import re
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Any
+from abc import ABC, abstractmethod
+
+
+@dataclass
+class PartContext:
+    """Contexto comum para todas as partes"""
+    semana_titulo: str = ""
+    tema_semana: str = ""
+    numero_semana: int = 0
+    ano: int = 0
+    capitulos_biblicos: str = ""
+    pontos_completos: List[Dict] = field(default_factory=list)
+    referencias_resolvidas: List[Dict] = field(default_factory=list)
+    sentinela: Dict = field(default_factory=dict)
+    canticos: List[str] = field(default_factory=list)
+    imagens: List[Dict] = field(default_factory=list)
+    videos: List[Dict] = field(default_factory=list)
+    duracao_alvo_min: Optional[int] = None
+    leitura_biblica: str = ""
+    semana_meta: Dict = field(default_factory=dict)
+
+
+REGRAS_FUNDAMENTAIS = """=== REGRAS FUNDAMENTAIS (APLICAVEIS A TODAS AS PARTES) ===
+
+REGRA FUNDAMENTAL - FONTES DE CONTEUDO vs ORIENTACAO DE APRESENTACAO:
++-------------------------------+----------------------------------+
+| FONTE DE CONTEUDO             | ORIENTACAO DE APRESENTACAO       |
++-------------------------------+----------------------------------+
+| Apostila da semana            | Define conteudo e estrutura      |
+| Biblia                        | Fonte principal textos biblicos  |
+| Publicacao vinculada          | Complementa ponto (nao substitui)|
+| Video/Imagem da apostila      | Incorporar quando indicado       |
+| S-38 (Manual)                 | Ensina COMO apresentar           |
++-------------------------------+----------------------------------+
+
+REGRAS CRITICAS:
+1. CONTEUDO EXCLUSIVO JW.ORG
+2. S-38 APENAS COMO GUIA (estrutura, nao conteudo)
+3. PUBLICACOES ADICIONAIS: so as listadas nesta parte
+4. VIDEOS E IMAGENS: so os da apostila desta semana
+5. NENHUM CONTEUDO INVENTADO
+6. LINGUAGEM SIMPLES
+7. ESTRUTURA S-38: Abertura -> Desenvolvimento -> Conclusao
+8. SENTINELA APLICADA
+
+FONTE FECHADA (OBRIGATORIO):
+Use APENAS textos biblicos, publicacoes, imagens e videos listados em
+"CONTEUDO EXATO" desta parte/semana. E PROIBIDO:
+- Citar versiculo ou publicacao NAO listado abaixo.
+- Inventar ilustracao, fato historico ou dado secular nao contido nas fontes.
+- Reordenar pontos ou adicionar ponto extra.
+"""
+
+
+def _agrupar_pontos(pontos_completos):
+    """Agrupa itens brutos em pontos estruturados (titulo + corpo)"""
+    pontos = []
+    current = None
+    for item in pontos_completos:
+        if item.get("_is_point_title"):
+            if current:
+                pontos.append(current)
+            current = {
+                "numero": str(item.get("_point_number", "")),
+                "titulo_completo": item.get("text", ""),
+                "referencias": item.get("references", []),
+                "corpo": [],
+            }
+        elif item.get("_is_point_body") and current:
+            current["corpo"].append(item.get("text", ""))
+    if current:
+        pontos.append(current)
+    return pontos
+
+
+def _format_referencias_resolvidas(referencias, max_items=8):
+    if not referencias:
+        return ""
+    linhas = ["=== CONTEUDO DAS PUBLICACOES REFERENCIADAS ==="]
+    for ref in referencias[:max_items]:
+        if ref.get("full_text"):
+            linhas.append("  - [{url}] {text}".format(url=ref["url"], text=ref["full_text"][:2000]))
+        elif ref.get("popup_text"):
+            linhas.append("  - [{url}] {text}".format(url=ref["url"], text=ref["popup_text"][:600]))
+    return "\n".join(linhas)
+
+
+def _format_metadados_semana(ctx):
+    linhas = []
+    if getattr(ctx, "canticos", None) and ctx.canticos:
+        linhas.append("CANTICOS DA SEMANA: " + ", ".join(ctx.canticos))
+    if getattr(ctx, "imagens", None) and ctx.imagens:
+        linhas.append("IMAGENS DA APOSTILA:")
+        for img in ctx.imagens[:4]:
+            legenda = img.get("legenda") or img.get("alt", "")
+            if legenda:
+                linhas.append("  - " + legenda)
+    if getattr(ctx, "videos", None) and ctx.videos:
+        linhas.append("VIDEOS INDICADOS:")
+        for vid in ctx.videos[:4]:
+            tit = vid.get("titulo", "")
+            if tit:
+                linhas.append("  - " + tit)
+    return "\n".join(linhas) if linhas else ""
+
+
+def _build_regras_fundamentais():
+    return REGRAS_FUNDAMENTAIS
+
+
+def _build_estrutura_saida_padronizada():
+    return """=== ESTRUTURA DE SAIDA OBRIGATORIA ===
+Sua resposta DEVE seguir exatamente esta estrutura:
+
+OBJETIVO DA PARTE
+[Uma frase descrevendo o objetivo central desta parte]
+
+ESTRUTURA
+[Resumo da estrutura: ex: 'Abertura -> 3 Pontos -> Conclusao']
+
+INTRODUCAO
+[Texto da introducao, se aplicavel]
+
+PONTO 1
+  Ideia principal: [Uma frase]
+  Texto biblico: [Referencia e texto]
+  Explicacao: [Explicacao baseada no texto biblico + publicacoes]
+  Aplicacao: [Como aplicar na vida]
+  Publicacao relacionada: [Citacao da publicacao, se houver]
+  Imagem/video: [Descricao, se indicado na apostila]
+  Transicao: [Frase de transicao para o proximo ponto]
+
+PONTO 2
+  ...
+
+CONCLUSAO
+[Recapitulacao + encorajamento + convite estudo/oracao]
+
+CONTROLE DE TEMPO
+[Ex: Abertura 1min | P1 3min | P2 3min | P3 2min | Conclusao 2min = 11min]
+"""
+
+
+class TesourosTemplate:
+    """TESOUROS DA PALAVRA DE DEUS - 1 discurso com sub-topicos + pergunta final"""
+
+    part_name = "Tesouros da Palavra de Deus"
+    part_number = "1"
+
+    def build_prompt(self, ctx):
+        pontos = _agrupar_pontos(ctx.pontos_completos)
+
+        # FILTRO: manter APENAS o discurso principal de Tesouros.
+        # Na apostila, Tesouros vem como 3 entradas numeradas:
+        #   1. Discurso (ex: "Jeova recompensa...")  <- MANTER
+        #   2. Joias espirituais                      <- REMOVER
+        #   3. Leitura da Biblia                      <- REMOVER
+        # O discurso (1) contem 2-4 sub-topicos + PERGUNTE-SE no corpo.
+        discurso = None
+        for ponto in pontos:
+            titulo_lower = ponto.get("titulo_completo", "").lower()
+            if any(k in titulo_lower for k in ["joias", "leitura da biblia", "leitura da bíblia"]):
+                continue
+            # primeiro ponto que NAO e Joias/Leitura = discurso principal
+            discurso = ponto
+            break
+
+        # Fallback: se nao encontrou, pega o primeiro ponto
+        if discurso is None and pontos:
+            discurso = pontos[0]
+
+        # Extrair pergunta final (PERGUNTE-SE) do corpo do discurso
+        pergunta_final = ""
+        subtopicos = []
+        if discurso:
+            for c in discurso.get("corpo", []):
+                if "PERGUNTE-SE" in c.upper():
+                    pergunta_final = c.strip()
+                else:
+                    # ignora linhas vazias duplicadas
+                    if c.strip():
+                        subtopicos.append(c.strip())
+            # Se PERGUNTE-SE nao estava no discurso, procura em qualquer ponto
+            if not pergunta_final:
+                for p in pontos:
+                    for c in p.get("corpo", []):
+                        if "PERGUNTE-SE" in c.upper() and "?" in c:
+                            pergunta_final = c.strip()
+                            break
+                    if pergunta_final:
+                        break
+
+        # Deduplicar subtopicos mantendo ordem
+        seen = set()
+        subtopicos_unicos = []
+        for s in subtopicos:
+            if s not in seen:
+                seen.add(s)
+                subtopicos_unicos.append(s)
+        subtopicos = subtopicos_unicos
+
+        linhas = [
+            "PREPARAR DISCURSO - TESOUROS DA PALAVRA DE DEUS",
+            "",
+            "=== CONTEXTO ===",
+            "Periodo: " + ctx.semana_titulo,
+            "Tema: " + ctx.tema_semana,
+            "Parte: TESOUROS DA PALAVRA DE DEUS",
+            "Duracao: ~10 min (conforme apostila)",
+            "",
+            "=== ESCOPO - O QUE INCLUIR E O QUE NAO INCLUIR ===",
+            "INCLUIR APENAS:",
+            "  - O DISCURSO de Tesouros (1 titulo + seus sub-topicos + textos + materiais + pergunta PERGUNTE-SE)",
+            "NAO INCLUIR DE JEITO NENHUM:",
+            "  - Joias espirituais",
+            "  - Leitura da Biblia / leitura biblica semanal",
+            "  - Adoracao em familia, videos de outras secoes",
+            "Se voce citar Joias ou Leitura, o discurso estara ERRADO.",
+            "",
+            "=== FORMATO EXATO ESPERADO (COPIE ESTA ESTRUTURA) ===",
+            "Exemplo da apostila desta semana:",
+            '1. Jeova recompensa quem sempre e obediente a ele (10 min)',
+            '   Muitos judeus obedeciam a Jeova so quando precisavam da ajuda dele. (Jer. 34:8-11; jr 49-50 SS 13-14)',
+            '   Os recabitas fizeram exatamente o que Jonadabe tinha mandado. (Jer. 35:5, 6; jr 76 SS 17-18)',
+            '   Jeova recompensou os recabitas pela obediencia deles. (Jer. 35:18, 19; it "Recabitas" SS 5-6)',
+            '',
+            "   PERGUNTE-SE: 'Estou decidido a obedecer a Jeova mesmo quando parecer que a desobediencia nao vai me trazer problemas?'",
+            "",
+            "Seu discurso deve seguir EXATAMENTE esse formato:",
+            "  - Titulo do discurso com duracao entre parenteses",
+            "  - Cada sub-topico em linha separada terminando com (texto biblico; material)",
+            "  - PERGUNTE-SE ao final",
+            "",
+            "=== REGRAS ABSOLUTAS ===",
+            "1. NAO cite nenhum versiculo ou publicacao que NAO esteja listado abaixo.",
+            "2. NAO invente ilustracoes, fatos ou dados.",
+            "3. NAO mencione 'Leitura da Biblia', 'Joias', 'capitulos para leitura' ou similar.",
+            "4. Linguagem simples, frases curtas. Publico: visitante de primeira vez.",
+            "5. Conectivos naturais: Primeiro, Depois, Por fim, Entao, Assim.",
+            "",
+            "=== CONTEUDO EXATO DO DISCURSO (USE SOMENTE ISTO) ===",
+        ]
+
+        if discurso:
+            linhas.append("")
+            linhas.append("TITULO DO DISCURSO: " + discurso.get("titulo_completo", ""))
+            if discurso.get("referencias"):
+                linhas.append("REFERENCIAS DO TITULO:")
+                for ref in discurso["referencias"]:
+                    if isinstance(ref, dict):
+                        label = ref.get("label", ref.get("url", ""))
+                        linhas.append("  - " + label)
+                    else:
+                        linhas.append("  - " + ref)
+            if subtopicos:
+                linhas.append("SUB-TOPICOS (cada um ja contem sua referencia entre parenteses):")
+                for idx, st in enumerate(subtopicos, 1):
+                    linhas.append(f"  {idx}. {st}")
+            else:
+                linhas.append("SUB-TOPICOS: (extraidos do corpo acima)")
+
+        if pergunta_final:
+            linhas.append("")
+            linhas.append("PERGUNTA FINAL - incluir exatamente assim na conclusao:")
+            linhas.append("  " + pergunta_final)
+
+        if ctx.referencias_resolvidas:
+            # Filtrar referencias que pertencem a Joias/Leitura pelo label
+            refs_filtradas = []
+            for r in ctx.referencias_resolvidas:
+                url = r.get("url", "")
+                # manter apenas refs cujo label nao e de Joias/Leitura - se nao tiver label, manter
+                refs_filtradas.append(r)
+            # Limitar a 5 para nao poluir
+            linhas.append("")
+            linhas.append("=== MATERIAIS VINCULADOS (use para enriquecer cada sub-topico) ===")
+            linhas.append(_format_referencias_resolvidas(refs_filtradas, max_items=5))
+
+        linhas.extend([
+            "",
+            "=== COMO ESCREVER O DISCURSO ===",
+            "1. ABERTURA (~1 min): Saudacao calorosa + tema '" + ctx.tema_semana + "' + criar expectativa. Nao cite Joias/Leitura.",
+            "2. DESENVOLVIMENTO (~7 min): Apresente o TITULO, depois desenvolva cada SUB-TOPICO na ordem, citando o texto biblico e o material entre parenteses exatamente como estao. Explique cada um em linguagem simples e faca aplicacao pratica breve.",
+            "3. CONCLUSAO (~2 min): Faca a PERGUNTA PERGUNTE-SE, recapitule brevemente, encoraje e convide ao estudo pessoal.",
+            "",
+            "=== FORMATO DA SAIDA (OBRIGATORIO) ===",
+            "- Texto corrido, natural, pronto para FALAR. Sem markdown (** , ###, ---, tabelas).",
+            "- Nao use rotulos como 'Ponto:', 'Subtopico:', 'Referencia:'. Apenas o discurso.",
+            "- Cite as referencias naturalmente entre parenteses ao final de cada ideia, como no exemplo.",
+            "- Termine com PERGUNTE-SE + encorajamento + convite a estudo/oracao.",
+            "- NAO mencione Leitura da Biblia, Joias ou qualquer outra parte.",
+            "",
+            "Produza APENAS o discurso completo. Comece com saudacao. Termine com convite a estudo.",
+        ])
+
+        return "\n".join(linhas)
+
+
+class JoiasTemplate:
+    """JOIAS ESPIRITUAIS - Perguntas e respostas (2 perguntas fixas)"""
+
+    part_name = "Joias Espirituais"
+    part_number = "1b"
+
+    def build_prompt(self, ctx):
+        pontos = _agrupar_pontos(ctx.pontos_completos)
+
+        pergunta1 = None
+        for ponto in pontos:
+            titulo = ponto.get("titulo_completo", "").lower()
+            corpo_text = str(ponto.get("corpo", "")).lower()
+            if "?" in titulo or "?" in corpo_text:
+                pergunta1 = ponto
+                break
+
+        linhas = [
+            "PREPARAR ESTUDO - JOIAS ESPIRITUAIS (Perguntas e Respostas)",
+            "",
+            "=== CONTEXTO ===",
+            "Periodo: " + ctx.semana_titulo,
+            "Tema: " + ctx.tema_semana,
+            "Parte: Joias Espirituais (subparte de Tesouros)",
+            "Formato: PERGUNTAS E RESPOSTAS (nao discurso continuo)",
+            "Duracao: ~10 min",
+            "",
+            REGRAS_FUNDAMENTAIS,
+            "",
+            "=== ESTRUTURA: 2 PERGUNTAS FIXAS ===",
+            "",
+            "PERGUNTA 1 (varia semanalmente):",
+            "  - Texto biblico especifico + pergunta do artigo",
+            "  - Material: publicacao indicada + versiculos",
+            "  - Resposta deve usar: texto biblico + publicacao + explicacao simples",
+            "",
+            "PERGUNTA 2 (SEMPRE IGUAL - NUNCA MUDE):",
+            "  'Que joias espirituais voce encontrou na leitura da Biblia desta semana?'",
+            "  - Resposta: incentive compartilhamento pessoal breve",
+            "  - Use as qualidades/temas da semana como exemplos de 'joias'",
+            "  - Encoraje: 'Cada qualidade de Jeova que meditamos e uma joia que enriquece nosso coracao'",
+            "",
+            "=== CONTEUDO DA PERGUNTA 1 (USE EXATAMENTE) ===",
+        ]
+
+        if pergunta1:
+            linhas.append("TITULO: " + pergunta1["titulo_completo"])
+            if pergunta1.get("referencias"):
+                linhas.append("REFERENCIAS:")
+                for ref in pergunta1["referencias"]:
+                    if isinstance(ref, dict):
+                        label = ref.get("label", ref.get("url", ""))
+                        linhas.append("  - " + label)
+                    else:
+                        linhas.append("  - " + ref)
+            if pergunta1.get("corpo"):
+                linhas.append("MATERIAL DE APOIO:")
+                for c in pergunta1["corpo"]:
+                    linhas.append("  " + c)
+
+        linhas.extend([
+            "",
+            "=== PERGUNTA 2 (FIXA - SEMPRE) ===",
+            "PERGUNTA: 'Que joias espirituais voce encontrou na leitura da Biblia desta semana?'",
+            "RESPOSTA: Incentive compartilhamento pessoal. Exemplos de 'joias':",
+            "  - Qualidades de Jeova estudadas (poder, amor leal, justica, sabedoria)",
+            "  - Promessas biblicas descobertas",
+            "  - Principios praticos aplicaveis a vida",
+            "  - Encoraje: 'Cada qualidade de Jeova que meditamos e uma joia que enriquece nosso coracao'",
+            "",
+            "=== INSTRUCOES ESPECIFICAS JOIAS ===",
+            "1. FORMATO: Pergunta -> Pausa -> Resposta orientada -> Proxima pergunta.",
+            "2. PERGUNTA 1: Use APENAS texto biblico + publicacao da semana. Nao invente.",
+            "3. PERGUNTA 2: SEMPRE a mesma. Pausa para respostas da assistencia.",
+            "4. Use publicacoes indicadas (ex: w07 15/3 11 Sec. 4) para fundamentar.",
+            "4. Linguagem simples, direta, incentivadora. Nao adicione perguntas extras.",
+            "5. Total ~10 min. Termine incentivando leitura da Biblia na semana.",
+            "",
+            "=== REGRAS DE FORMATACAO DA SAIDA (OBRIGATORIO) ===",
+            "- NAO use markdown, negrito, cabecalhos estruturados, tabelas",
+            "- NAO use rotulos como 'Pergunta:', 'Resposta:', 'Material:', 'Exemplos:'",
+            "- SAIDA: Texto corrido, natural, pronto para CONDUZIR O ESTUDO",
+            "- Use linguagem falada: 'Irmaos,', 'Vamos considerar,', 'Note que,', 'O que acham?'",
+            "- Inclua pausas naturais: '[pausa para respostas]'",
+            "- Formato: Pergunta 1 -> resposta orientada -> Pergunta 2 -> convite a respostas -> encerramento",
+            "",
+            "=== SAIDA OBRIGATORIA ===",
+            "Produza o estudo completo, texto corrido, pronto para conduzir.",
+            "Sem markdown, sem rotulos, sem estrutura visivel. Apenas o que voce diria.",
+        ])
+
+        meta_info = _format_metadados_semana(ctx)
+        if meta_info:
+            linhas.append("")
+            linhas.append(meta_info)
+
+        if ctx.referencias_resolvidas:
+            linhas.append("")
+            linhas.append(_format_referencias_resolvidas(ctx.referencias_resolvidas))
+
+        return "\n".join(linhas)
+
+
+class MinisterioTemplate:
+    """FACA SEU MELHOR NO MINISTERIO - Apresentacoes/Demonstracoes variaveis"""
+
+    part_name = "Faca Seu Melhor no Ministerio"
+    part_number = "2"
+
+    def build_prompt(self, ctx, parte_numero=None):
+        pontos = _agrupar_pontos(ctx.pontos_completos)
+
+        subpartes = []
+        for ponto in pontos:
+            titulo = ponto.get("titulo_completo", "").lower()
+            if "iniciando conversa" in titulo:
+                subpartes.append(("INICIANDO CONVERSAS", ponto))
+            elif "explicando" in titulo and "crenca" in titulo:
+                subpartes.append(("EXPLICANDO CRENCAS", ponto))
+            elif "cultivando" in titulo or "interesse" in titulo:
+                subpartes.append(("CULTIVANDO O INTERESSE", ponto))
+            elif "discipulo" in titulo or "fazendo disc" in titulo:
+                subpartes.append(("FAZENDO DISCIPULOS", ponto))
+            elif "discurso" in titulo:
+                subpartes.append(("DISCURSO", ponto))
+            else:
+                subpartes.append(("APRESENTACAO", ponto))
+
+        if not subpartes:
+            subpartes = [("APRESENTACAO", p) for p in pontos[:3]]
+
+        foco = ""
+        if parte_numero == "4":
+            foco = "FOCO: INICIANDO CONVERSAS (1a) - demonstre a abordagem inicial desta semana."
+        elif parte_numero == "5":
+            foco = "FOCO: INICIANDO CONVERSAS (2a) - demonstre a segunda abordagem desta semana, diferente da 1a."
+        elif parte_numero == "6":
+            foco = "FOCO: EXPLICANDO SUAS CRENCAS / DISCURSO - explique o ensino com texto base e ilustracao."
+
+        linhas = [
+            "PREPARAR APRESENTACAO/DEMONSTRACAO - FACA SEU MELHOR NO MINISTERIO",
+            "",
+            "=== CONTEXTO ===",
+            "Periodo: " + ctx.semana_titulo,
+            "Tema: " + ctx.tema_semana,
+            "Parte: Faca Seu Melhor no Ministerio",
+            "Duracao: ~10-15 min (varia conforme subparte)",
+        ]
+
+        if foco:
+            linhas.append(foco)
+
+        meta_info = _format_metadados_semana(ctx)
+        if meta_info:
+            linhas.append(meta_info)
+
+        linhas.extend([
+            "",
+            REGRAS_FUNDAMENTAIS,
+            "",
+            "=== SUBPARTES IDENTIFICADAS NESTA SEMANA ===",
+        ])
+
+        for tipo, ponto in subpartes:
+            linhas.append("")
+            linhas.append("[" + tipo + "] " + ponto["titulo_completo"])
+            if ponto.get("referencias"):
+                for ref in ponto["referencias"]:
+                    if isinstance(ref, dict):
+                        label = ref.get("label", ref.get("url", ""))
+                        linhas.append("  Ref: " + label)
+                    else:
+                        linhas.append("  Ref: " + ref)
+            if ponto.get("corpo"):
+                for c in ponto["corpo"]:
+                    linhas.append("  " + c)
+
+        linhas.extend([
+            "",
+            "=== INSTRUCOES POR TIPO DE SUBPARTE ===",
+            "",
+            "INICIANDO CONVERSAS:",
+            "  - Demonstrar pratica curta + principio biblico + aplicacao pessoal",
+            "  - Use: 'Imagine a situacao...' + 'O que a Biblia diz?' + 'Como aplicar?'",
+            "  - Linguagem pratica, convite a acao imediata no ministerio",
+            "",
+            "EXPLICANDO CRENCAS / DISCURSO:",
+            "  - Discurso tematico curto + texto base + ilustracao pratica",
+            "  - Texto biblico base + explicacao + aplicacao no ministerio",
+            "  - Convite para usar a publicacao indicada no ministerio",
+            "",
+            "APRESENTACAO GERAL:",
+            "  - Demonstrar + principio + convite a acao pratica",
+            "",
+            "=== INSTRUCOES GERAIS MINISTERIO ===",
+            "1. Identifique o tipo de cada subparte no artigo desta semana",
+            "2. INICIANDO CONVERSAS: Demonstrar pratica + principio + aplicacao",
+            "3. EXPLICANDO CRENCAS: Discurso + texto base + ilustracao pratica",
+            "4. APRESENTACAO GERAL: Demonstrar + principio + convite a acao",
+            "5. Use: 'Imagine a situacao...' + 'O que a Biblia diz?' + 'Como aplicar?'",
+            "6. Linguagem pratica, orientada a acao no ministerio",
+            "7. Inclua demonstracao mental ou convite para pratica em duplas",
+            "8. Cite APENAS publicacoes e textos do artigo desta semana",
+            "9. Termine com encorajamento para aplicar no ministerio esta semana",
+            "",
+            "=== REGRAS DE FORMATACAO DA SAIDA (OBRIGATORIO) ===",
+            "- NAO use markdown, negrito, cabecalhos estruturados, tabelas",
+            "- NAO use rotulos como 'Subparte:', 'Titulo:', 'Referencias:', 'Conteudo:', 'Demonstracao:', 'Principio:', 'Aplicacao:', 'Convite:'",
+            "- NAO copie os marcadores do prompt (---, [], Ref:, etc.)",
+            "- SAIDA: Texto corrido, natural, pronto para APRESENTAR/DEMONSTRAR",
+            "- Use linguagem falada: 'Irmaos,', 'Vamos ver como...', 'Imagine...', 'O que a Biblia diz?'",
+            "- Para 'Iniciando conversas': Demonstracao pratica curta + principio + aplicacao",
+            "- Para 'Explicando crencas': Discurso curto + texto base + ilustracao + convite",
+            "- Termine com encorajamento para aplicar no ministerio esta semana",
+            "",
+            "=== SAIDA OBRIGATORIA ===",
+            "Produza material pronto para cada subparte identificada.",
+            "Texto corrido, sem markdown, sem rotulos. Pronto para apresentar.",
+        ])
+
+        if ctx.referencias_resolvidas:
+            linhas.append("")
+            linhas.append(_format_referencias_resolvidas(ctx.referencias_resolvidas))
+
+        return "\n".join(linhas)
+
+
+class VidaCristaTemplate:
+    """NOSSA VIDA CRISTA - Variavel: Q&A, video, estudo, necessidades"""
+
+    part_name = "Nossa Vida Crista"
+    part_number = "3"
+
+    def build_prompt(self, ctx):
+        pontos = _agrupar_pontos(ctx.pontos_completos)
+
+        tem_video = any("video" in str(p.get("corpo", "")).lower() or "video" in p.get("titulo_completo", "").lower() for p in pontos)
+        tem_qa = any("?" in str(p.get("corpo", "")).lower() or "?" in p.get("titulo_completo", "").lower() for p in pontos)
+        tem_estudo = any("estudo" in str(p.get("corpo", "")).lower() or "estudo" in p.get("titulo_completo", "").lower() for p in pontos)
+        tem_necessidades = any("necessidad" in str(p.get("corpo", "")).lower() for p in pontos)
+
+        linhas = [
+            "PREPARAR PARTE - NOSSA VIDA CRISTA",
+            "",
+            "=== CONTEXTO ===",
+            "Periodo: " + ctx.semana_titulo,
+            "Tema: " + ctx.tema_semana,
+            "Parte: " + self.part_name,
+            "Duracao: ~15-30 min (varia conforme artigo)",
+        ]
+
+        meta_info = _format_metadados_semana(ctx)
+        if meta_info:
+            linhas.append(meta_info)
+
+        linhas.extend([
+            "",
+            REGRAS_FUNDAMENTAIS,
+            "",
+            "=== ESTRUTURA ADAPTAVEL ===",
+            "Esta parte varia semanalmente. Identifique o formato no artigo:",
+        ])
+
+        linhas.append("  - Tem video: " + ("SIM" if tem_video else "NAO"))
+        linhas.append("  - Tem perguntas/respostas: " + ("SIM" if tem_qa else "NAO"))
+        linhas.append("  - Tem estudo biblico congregacional: " + ("SIM" if tem_estudo else "NAO"))
+        linhas.append("  - Tem necessidades locais: " + ("SIM" if tem_necessidades else "NAO"))
+        linhas.append("")
+
+        for ponto in pontos:
+            linhas.append("--- PONTO " + ponto["numero"] + " ---")
+            linhas.append("TITULO: " + ponto["titulo_completo"])
+            if ponto.get("referencias"):
+                linhas.append("REFERENCIAS:")
+                for ref in ponto["referencias"]:
+                    if isinstance(ref, dict):
+                        label = ref.get("label", ref.get("url", ""))
+                        linhas.append("  - " + label)
+                    else:
+                        linhas.append("  - " + ref)
+            if ponto.get("corpo"):
+                linhas.append("CONTEUDO:")
+                for c in ponto["corpo"]:
+                    linhas.append("  " + c)
+            linhas.append("")
+
+        linhas.append("=== INSTRUCOES POR FORMATO DETECTADO ===")
+
+        if tem_video:
+            linhas.append("VIDEO DETECTADO:")
+            linhas.append("  1. Introduza o video: tema + pergunta preparatoria")
+            linhas.append("  2. Apos video: faca pergunta de aplicacao pratica")
+            linhas.append("  3. Conecte com tema da semana + texto biblico")
+
+        if tem_qa:
+            linhas.append("PERGUNTAS E RESPOSTAS:")
+            linhas.append("  1. Apresente pergunta do artigo")
+            linhas.append("  2. Use material de apoio (publicacao + versiculos) para resposta")
+            linhas.append("  3. Incentive participacao: 'O que voce faria nessa situacao?'")
+
+        if tem_estudo:
+            linhas.append("ESTUDO BIBLICO CONGREGACIONAL:")
+            linhas.append("  1. Breve introducao do tema + conexao vida real")
+            linhas.append("  2. Desenvolva pontos do estudo (paragrafos numerados)")
+            linhas.append("  3. Perguntas do paragrafo + respostas baseadas no material")
+            linhas.append("  4. Conclusao: aplicacao pratica + convite estudo pessoal")
+
+        if tem_necessidades:
+            linhas.append("NECESSIDADES LOCAIS:")
+            linhas.append("  1. Mencione brevemente (nao invente - use apenas se no artigo)")
+            linhas.append("  2. Conecte com tema da semana: 'Assim como vimos no tema...'")
+
+        linhas.extend([
+            "",
+            "=== INSTRUCOES GERAIS VIDA CRISTA ===",
+            "1. ABERTURA: Breve introducao do tema + conexao vida real",
+            "2. DESENVOLVIMENTO: Siga EXATAMENTE a ordem dos pontos do artigo",
+            "3. VIDEO: Introduza com pergunta + apos video faca pergunta de aplicacao",
+            "4. PERGUNTAS: Use material do artigo + incentive participacao",
+            "5. ESTUDO: Siga paragrafos numerados + perguntas do material",
+            "6. NECESSIDADES LOCAIS: So se no artigo. Conecte com tema da semana",
+            "7. CONCLUSAO: Recapitulacao + encorajamento + convite estudo/acao",
+            "8. Linguagem simples, conectivos (primeiro, depois, por fim)",
+            "9. Cite APENAS textos e publicacoes do artigo desta semana",
+            "10. Termine com encorajamento ligado ao tema + convite estudo/oracao",
+            "",
+            "=== REGRAS DE FORMATACAO DA SAIDA (OBRIGATORIO) ===",
+            "- NAO use markdown, negrito, cabecalhos estruturados, tabelas",
+            "- NAO use rotulos como 'Introducao:', 'Pergunta:', 'Resposta:', 'Conclusao:'",
+            "- SAIDA: Texto corrido, natural, pronto para CONDUZIR A PARTE",
+            "- Use linguagem falada: 'Irmaos,', 'Vamos considerar,', 'O que acham?', 'Note que,'",
+            "- Para video: Introduza com pergunta preparatoria, apos video faca pergunta de aplicacao",
+            "- Para perguntas: Apresente pergunta do artigo, use material, incentive participacao",
+            "- Para estudo: Siga paragrafos numerados, faca perguntas do material",
+            "- Para necessidades locais: So se no artigo, conecte com tema da semana",
+            "- Termine com encorajamento ligado ao tema + convite estudo/oracao",
+            "",
+            "RETORNE APENAS O MATERIAL PRONTO, sem markdown, sem rotulos.",
+        ])
+
+        return "\n".join(linhas)
+
+
+class PresidencyTemplate:
+    """PRESIDENCIA - Comentarios iniciais (1 min) + finais (3 min)"""
+
+    part_name = "Presidencia"
+    part_number = "0"
+
+    def build_prompt(self, ctx):
+        cantico_txt = ""
+        if getattr(ctx, "canticos", None) and ctx.canticos:
+            cantico_txt = "   - Cantico inicial desta semana: " + ctx.canticos[0] + " - conecte-o ao tema"
+        else:
+            cantico_txt = "   - Mencione cantico inicial e conexao com tema"
+
+        linhas = [
+            "PREPARAR COMENTARIOS - PRESIDENCIA",
+            "",
+            "=== CONTEXTO ===",
+            "Periodo: " + ctx.semana_titulo,
+            "Tema: " + ctx.tema_semana,
+            "Parte: Presidencia (Comentarios iniciais + finais)",
+            "Duracao: 4 min (1 min iniciais + 3 min finais)",
+        ]
+
+        meta_info = _format_metadados_semana(ctx)
+        if meta_info:
+            linhas.append(meta_info)
+
+        linhas.extend([
+            "",
+            REGRAS_FUNDAMENTAIS,
+            "",
+            "=== ESTRUTURA FIXA ===",
+            "",
+            "A) COMENTARIOS INICIAIS (~1 min):",
+            "   - Boas-vindas calorosas (visitantes, estudiosos, irmaos)",
+            "   - Tema: '" + ctx.tema_semana + "' (" + ctx.semana_titulo + ") - CRIE EXPECTATIVA",
+            cantico_txt,
+            "   - Lembrete pratico breve (estudo, campanha, eventos)",
+            "",
+            "B) COMENTARIOS FINAIS (~3 min):",
+            "   - 4 PERGUNTAS A ASSISTENCIA (FACA e PAUSE para respostas):",
+            "     1. 'O que a assistencia tirou de proveito do que aprendemos hoje?' [PAUSA]",
+            "     2. 'Algo sobre Jeova que tocou o coracao de voces?' [PAUSA]",
+            "     3. 'O que gostariam de colocar em pratica durante a semana?' [PAUSA]",
+            "     4. 'Algum comentario ou ponto que chamou especial atencao?' [PAUSA]",
+            "   - ANUNCIOS: [ESPACO PARA ANUNCIOS DA SEMANA - PREENCHER MANUALMENTE]",
+            "   - Encorajamento final CONECTADO AO TEMA '" + ctx.tema_semana + "'",
+            "   - Convite para oracao de encerramento",
+            "",
+            "=== REGRAS DE FORMATACAO DA SAIDA (OBRIGATORIO) ===",
+            "- NAO use markdown, negrito, cabecalhos estruturados, tabelas",
+            "- NAO use rotulos como 'Iniciais:', 'Finais:', 'Pergunta 1:', 'Pergunta 2:', 'Anuncios:', 'Encerramento:'",
+            "- SAIDA: Texto corrido, natural, pronto para LER/APRESENTAR",
+            "- Use linguagem falada: 'Boa noite, irmaos,', 'Sejam bem-vindos,', 'Vamos cantar...'",
+            "- Inclua pausas explicitas [PAUSA] apos cada pergunta final",
+            "- Deixe a linha 'ANUNCIOS' em branco para preenchimento local",
+            "- Termine com encorajamento ligado ao tema + convite a oracao de encerramento",
+            "- NAO REPITA frases, canticos ou pausas",
+            "",
+            "=== SAIDA OBRIGATORIA ===",
+            "Produza comentarios iniciais + finais prontos para ler.",
+            "Texto corrido, sem markdown, sem rotulos. Apenas o que voce diria.",
+        ])
+
+        return "\n".join(linhas)
+
+
+class PromptFactory:
+    _templates = {
+        "0": ("Presidencia", PresidencyTemplate()),
+        "1": ("Tesouros da Palavra de Deus", TesourosTemplate()),
+        "1b": ("Joias Espirituais", JoiasTemplate()),
+        "2": ("Faca Seu Melhor no Ministerio", MinisterioTemplate()),
+        "3": ("Nossa Vida Crista", VidaCristaTemplate()),
+        "4": ("Iniciando conversas (1a)", MinisterioTemplate()),
+        "5": ("Iniciando conversas (2a)", MinisterioTemplate()),
+        "6": ("Explicando suas crencas / Discurso", MinisterioTemplate()),
+    }
+
+    @classmethod
+    def get_template(cls, part_number):
+        return cls._templates.get(part_number, (None, MinisterioTemplate()))[1]
+
+    @classmethod
+    def get_part_name(cls, part_number):
+        return cls._templates.get(part_number, ("", None))[0]
+
+    @classmethod
+    def build_prompt(cls, part_number, ctx):
+        template = cls.get_template(part_number)
+        try:
+            return template.build_prompt(ctx, part_number)
+        except TypeError:
+            return template.build_prompt(ctx)
+
+
+def build_prompt_for_part(part_number, ctx):
+    """Funcao principal para gerar prompt especifico da parte"""
+    return PromptFactory.build_prompt(part_number, ctx)
+

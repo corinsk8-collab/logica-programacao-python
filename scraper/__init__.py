@@ -1,0 +1,1 @@
+from scraper.fetcher import Fetcher
